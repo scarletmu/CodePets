@@ -269,7 +269,7 @@ void ST7305_U8g2::fullInit()
   _cmd_data(0x3A, m3a, sizeof(m3a));
   _cmd_data(0xB9, b9, sizeof(b9));
   _cmd_data(0xB8, b8, sizeof(b8));
-  _cmd(0x21);
+  _cmd(0x20);   // INVOFF：缓冲 1=黑墨 / 0=浅底，与反射屏「深墨浅底」一致（原厂示例用 0x21 反色 → 黑底）
   _cmd_data(0x2A, win_a, sizeof(win_a));
   _cmd_data(0x2B, win_b, sizeof(win_b));
   _cmd_data(0x35, m35, sizeof(m35));

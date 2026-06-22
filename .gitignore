@@ -15,3 +15,6 @@ firmware/build/
 .pio/
 *.bin
 *.elf
+
+# HUD 预览渲染产物（由 tools/preview/render.js 生成）
+tools/preview/out/

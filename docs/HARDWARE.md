@@ -48,8 +48,26 @@ AIoT 开发板，板载 4.2" 反射式屏 + 音频 + 传感器，单 USB-C 供�
 | `RLCD_RESET` | **41** | 复位 |
 | `RLCD_TE`    | 6      | 撕裂同步（Tearing Effect，当前驱动未用） |
 
-板载其它外设（**当前项目未使用**，列此备查）：SHTC3 温湿度、PCF85063 RTC、ES8311+ES7210 音频、
-TF 卡、18650 电池接口。完整引脚见官方原理图 `files.waveshare.com/wiki/ESP32-S3-RLCD-4.2/ESP32-S3-RLCD-4.2-schematic.pdf`。
+### 板载传感器（HUD 边栏数据源，固件已接）
+
+引脚/地址取自官方 Arduino 示例（`02_Example/Arduino/03_ADC_Test`、`04_I2C_PCF85063`、`05_I2C_SHTC3`）。
+固件用 Arduino `Wire`/ADC 直接读，未引厂商 ESP-IDF `i2c_master` 库。
+
+| 外设 | 接口 | 引脚 / 地址 | 读法要点 |
+|---|---|---|---|
+| **SHTC3** 温湿度 | I2C | SDA=**13** SCL=**14**，addr **0x70** | 唤醒 `0x3517`→测量 `0x7866`→读 6 字节→休眠 `0xB098`；T=175·raw/65536−45，含厂商 **−4°C** 自热补偿 |
+| **PCF85063** RTC | I2C | 同上总线，addr **0x51** | 时间寄存器 `0x04` 起（秒/分/时…，BCD，24h）；秒 bit7=OS 振荡停止标志；`0x03` 为 1 字节 RAM |
+| **18650 电池** | ADC | GPIO**4**（ADC1_CH3） | `analogReadMilliVolts(4)/1000·3`（1/3 分压）；<3.0V→0%，>4.12V→100% 线性 |
+
+> **时钟校准（重要）**：RTC 无网络授时，固件靠编译参数注入宿主当前时间。普通
+> `arduino-cli compile` 不带这些 flag 时会退回 `__DATE__/__TIME__`（编译时刻，可能很旧）。
+> 烧录得到准点时钟须传 `compiler.cpp.extra_flags`（见下「编译/烧录」）。RTC 的 `0x03` RAM
+> 存「烧录标记」：标记变化（=新固件）或振荡停过才重新校准，普通重启保持走时。
+>
+> 长期正解：daemon（central）连接时通过 BLE 下发真实时间，去掉对编译注入的依赖。
+
+未使用外设：ES8311+ES7210 音频、TF 卡。完整引脚见官方原理图
+`files.waveshare.com/wiki/ESP32-S3-RLCD-4.2/ESP32-S3-RLCD-4.2-schematic.pdf`。
 
 ---
 
@@ -89,11 +107,19 @@ mkdir -p /tmp/cp_build/claudePets
 ln -sf "$REPO/firmware/"*.ino "$REPO/firmware/"*.cpp "$REPO/firmware/"*.h /tmp/cp_build/claudePets/ 2>/dev/null
 
 FQBN=esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc
-arduino-cli compile -b "$FQBN" /tmp/cp_build/claudePets
+
+# 注入宿主当前时间校准 RTC（+25s 预补偿编译+烧录耗时）。BSD date 不支持 %-，用 10# 去前导零避免八进制。
+EPOCH=$(( $(date +%s) + 25 ))
+TIMEFLAGS="-DBUILD_Y=$(date -r $EPOCH +%Y) -DBUILD_MO=$((10#$(date -r $EPOCH +%m))) -DBUILD_D=$((10#$(date -r $EPOCH +%d)))"
+TIMEFLAGS="$TIMEFLAGS -DBUILD_H=$((10#$(date -r $EPOCH +%H))) -DBUILD_MI=$((10#$(date -r $EPOCH +%M))) -DBUILD_S=$((10#$(date -r $EPOCH +%S))) -DBUILD_TAG=$(( EPOCH % 256 ))"
+
+# 用 compiler.cpp.extra_flags（勿用 build.extra_flags——那会覆盖 FQBN 展开的 USB CDC 配置）
+arduino-cli compile -b "$FQBN" --build-property "compiler.cpp.extra_flags=$TIMEFLAGS" /tmp/cp_build/claudePets
 arduino-cli upload  -b "$FQBN" -p /dev/cu.usbmodem2101 /tmp/cp_build/claudePets
 ```
 
-烧录经 USB-JTAG 自动复位进下载模式，**无需手按按钮**。
+烧录经 USB-JTAG 自动复位进下载模式，**无需手按按钮**。不带 `TIMEFLAGS` 也能编译，
+但时钟会退回编译时刻（见上「时钟校准」）。
 
 ---
 
