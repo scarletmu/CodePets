@@ -1,0 +1,17 @@
+# Node
+node_modules/
+npm-debug.log*
+*.log
+.npm-cache/
+
+# TypeScript 构建产物
+daemon/dist/
+
+# macOS
+.DS_Store
+
+# Arduino / PlatformIO 构建产物
+firmware/build/
+.pio/
+*.bin
+*.elf

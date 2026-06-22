@@ -1,0 +1,29 @@
+{
+  "name": "claude-pets-daemon",
+  "version": "0.1.0",
+  "description": "claudePets 桥接守护进程：接收 hook 投递的状态，经 transport 推送给宠物设备。",
+  "type": "commonjs",
+  "main": "dist/index.js",
+  "bin": {
+    "claude-pets-daemon": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "tsx watch src/index.ts",
+    "test": "node --import tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "tsx": "^4.16.0",
+    "typescript": "^5.5.0"
+  },
+  "optionalDependencies": {
+    "@abandonware/noble": "^1.9.2-25"
+  },
+  "license": "MIT"
+}

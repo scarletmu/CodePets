@@ -1,0 +1,10 @@
+{
+  "name": "claude-pets-plugin",
+  "version": "0.1.0",
+  "description": "claudePets Claude Code 插件：hook 感知状态并投递给 daemon。纯 JS，零运行时依赖。",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "license": "MIT"
+}
