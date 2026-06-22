@@ -1,0 +1,79 @@
+# claudePets
+
+A physical "pet" (ESP32 + a screen) that reacts to Claude Code's working state: **idle / running / waiting-for-confirmation**. The device contract is display-agnostic; the concrete board, display, and pins live in [`docs/HARDWARE.md`](docs/HARDWARE.md).
+
+## Architecture
+
+Three decoupled stages, because Claude Code hooks are short-lived subprocesses that cannot hold a persistent BLE connection:
+
+```
+Claude Code ──hooks──▶ emit-state.js ──HTTP:41973──▶ daemon ──transport──▶ pet
+                       (derive state)   (state machine,    ├─ mock: terminal pet
+                                          dedup+debounce)    └─ ble:  ESP32 (display)
+```
+
+| Dir | Role |
+|---|---|
+| `plugin/` | Claude Code plugin (pure JS, zero deps). Maps hook events → high-level state, POSTs to daemon, exits 0. Fail-silent — never blocks Claude. |
+| `daemon/` | Node bridge (**TypeScript**). HTTP server → `StateMachine` (dedup + debounce) → pluggable `Transport` (`mock` / `ble`). |
+| `firmware/` | ESP32 Arduino, NimBLE peripheral. Advertises `claudePets`, exposes a State characteristic; on write renders a face on its display. |
+
+Design docs: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (data flow), [`docs/PROTOCOL.md`](docs/PROTOCOL.md) (wire contract — **single source of truth**), [`docs/HARDWARE.md`](docs/HARDWARE.md) (board/display/pins/flashing — **device-specific details live here, not in this file**).
+
+## Protocol (essentials)
+
+States and BLE byte codes (synced across `docs/PROTOCOL.md` + `daemon/src/config.ts` + `firmware/claudePets.ino`):
+
+| State | Byte | Meaning |
+|---|---|---|
+| `IDLE` | `0x00` | waiting for next user input |
+| `RUNNING` | `0x01` | processing / running a tool |
+| `WAITING` | `0x02` | needs permission / response |
+| `OFFLINE` | `0xFF` | session ended / daemon exiting |
+
+- **hook → daemon:** `POST /state` to `127.0.0.1:41973`, body `{state, event?, sessionId?, toolName?, ts?}`. `GET /health` → `{ok, state, transport}`.
+- **Event → state** (`plugin/hooks/emit-state.js`): `UserPromptSubmit`/`PreToolUse`/`PostToolUse`→RUNNING; `Stop`/`SessionStart`→IDLE; `SessionEnd`→OFFLINE; `Notification`→WAITING (or IDLE on idle marker).
+- **daemon → ESP32 (BLE GATT):** daemon = central, ESP32 = peripheral `claudePets`. Service `6b9a0001-7e4c-4a5b-9c2d-1f3e5a7c9b00`, State char `6b9a0002-…` (Write + Notify), single state byte, written only on transition.
+
+## Key behaviors
+
+- **`StateMachine`** (`daemon/src/state.ts`): emits only on real transitions (dedup) so rapid `PreToolUse`/`PostToolUse` RUNNING events don't flood BLE. Optional debounce (`CLAUDE_PETS_DEBOUNCE_MS`, default 120; `timer.unref()`, last-write-wins).
+- **Transport loading** (`daemon/src/index.ts`): `ble` is lazy-required and falls back to `mock` on failure. `@abandonware/noble` is an `optionalDependency`.
+- **Fail-silent hook:** `emit-state.js` swallows all errors (daemon down, timeout) and exits 0; reads both snake_case and camelCase payload keys.
+
+## Commands
+
+```bash
+# daemon (mock terminal pet)
+cd daemon && npm install && npm run dev   # tsx hot-reload; or: npm run build && npm start
+cd daemon && npm test                     # ~40 cases; node --test via tsx loader
+cd daemon && npm run typecheck            # tsc --noEmit
+
+# plugin (pure JS)
+cd plugin && npm test                     # ~12 cases; node --test
+
+# manual delivery check
+curl -s localhost:41973/health
+curl -s -XPOST localhost:41973/state -d '{"state":"RUNNING","toolName":"Bash"}'
+
+# ble mode (after hardware arrives)
+cd daemon && CLAUDE_PETS_TRANSPORT=ble npm run dev
+```
+
+## Config (env vars)
+
+| Var | Default | Notes |
+|---|---|---|
+| `CLAUDE_PETS_HOST` | `127.0.0.1` | daemon bind/host |
+| `CLAUDE_PETS_PORT` | `41973` | hook and daemon must match |
+| `CLAUDE_PETS_TRANSPORT` | `mock` | `mock` or `ble` |
+| `CLAUDE_PETS_DEVICE` | `claudePets` | ble device-name filter |
+| `CLAUDE_PETS_DEBOUNCE_MS` | `120` | transition debounce window |
+
+## Conventions & status
+
+- **Zero extra deps.** Tests use built-in `node:test`; daemon loads TS via `tsx`. ble transport is tested with an **injected fake noble** — no real hardware. Both `index.ts` and `emit-state.js` guard main logic behind `require.main === module` so tests require them side-effect-free.
+- **daemon is TypeScript** (typed contracts, growing logic); **hook stays plain JS** (hot path, install-and-run, no build step). The protocol is a cross-process wire contract — kept in sync at both ends, not via a shared package.
+- **Current stage:** `plugin → daemon → mock` path works and is tested. Hardware is now in hand (ESP32-S3 reference board, see [`docs/HARDWARE.md`](docs/HARDWARE.md)): firmware flashed; BLE advertising + GATT + state-byte reception + **ST7305 screen rendering all verified end-to-end on the real device** (via a `bleak` central — the daemon's own `noble` transport is still unverified). Note: early firmware wrongly assumed an I2C SSD1306 OLED; the real board is an SPI **ST7305** reflective LCD (300×400, driven via U8g2), now ported and working.
+- **Open question:** the `Notification` hook serves both "needs permission" and "idle reminder"; the distinguishing payload field is unconfirmed until real-device testing. `Notification` defaults to `WAITING`.
+- **Editing the protocol** (state names, byte codes, UUIDs) requires updating all three: `docs/PROTOCOL.md`, `daemon/src/config.ts`, `firmware/claudePets.ino`.

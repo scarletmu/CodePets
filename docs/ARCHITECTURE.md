@@ -1,8 +1,8 @@
 # claudePets — 架构设计
 
 一个会随 Claude Code 工作状态做出反应的实体"宠物"。Claude 在**空闲 / 运行中 / 等待确认**之间切换时，
-通过 Claude Code 的 hook 机制感知状态，经本地桥接守护进程，最终以 BLE 推送给 ESP32 硬件设备
-（OLED 表情动画 + 舵机动作）。
+通过 Claude Code 的 hook 机制感知状态，经本地桥接守护进程，最终以 BLE 推送给 ESP32 硬件设备，
+在屏上渲染表情动画。设备契约与具体型号无关；板子/屏/引脚/烧录见 [`HARDWARE.md`](HARDWARE.md)。
 
 ## 为什么是三段式
 
@@ -65,7 +65,8 @@ Claude Code 的 hook 是**短命的子进程**：每次事件触发时被拉起�
 claudePets/
 ├── docs/
 │   ├── ARCHITECTURE.md     # 本文件：设计与数据流
-│   └── PROTOCOL.md         # 状态事件协议 + BLE GATT 契约
+│   ├── PROTOCOL.md         # 状态事件协议 + BLE GATT 契约
+│   └── HARDWARE.md         # 参考板 / 屏 / 引脚 / 工具链 / 烧录（设备专属）
 ├── plugin/                 # Claude Code 插件
 │   ├── .claude-plugin/plugin.json
 │   └── hooks/
@@ -97,5 +98,7 @@ claudePets/
 
 ## 当前阶段
 
-硬件未到。先把 **plugin → daemon → mock 终端宠物** 整条链路跑通并验证状态映射；
-`ble.js` 与 `firmware/` 同步写好但暂不烧录，硬件到货后切 `CLAUDE_PETS_TRANSPORT=ble` 并烧固件即可。
+**plugin → daemon → mock 终端宠物** 整条链路已跑通并验证状态映射。硬件已到（ESP32-S3 参考板）：
+固件烧录、BLE 广播/GATT/状态字节接收、**ST7305 屏幕渲染**均**真机验证通过**（用 `bleak` 当 central 直写，
+四状态表情随之正确切换；daemon 自身的 `noble` transport 尚未真机验证）。早期固件曾误按 I2C SSD1306 OLED 写，
+实际是 SPI **ST7305** 反射屏（300×400，经 U8g2 驱动），已移植并工作。板级细节与联调状态见 [`HARDWARE.md`](HARDWARE.md)。
