@@ -11,6 +11,9 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "dev": "tsx watch src/index.ts",
+    "service:install": "bash scripts/install-launchd.sh",
+    "service:uninstall": "bash scripts/uninstall-launchd.sh",
+    "service:status": "bash scripts/status-launchd.sh",
     "test": "node --import tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
