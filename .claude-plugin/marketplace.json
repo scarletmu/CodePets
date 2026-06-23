@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "codepets",
+  "description": "claudePets 本地 marketplace：感知 Claude Code 状态并投递给 BLE 硬件宠物的插件。",
+  "owner": {
+    "name": "wang"
+  },
+  "plugins": [
+    {
+      "name": "claude-pets",
+      "source": "./plugin",
+      "description": "感知 Claude Code 的空闲/运行中/等待确认状态，通过本地 daemon (127.0.0.1:41973) 转发给 BLE 硬件宠物（ESP32）。纯 JS，零运行时依赖，fail-silent。",
+      "category": "monitoring",
+      "tags": ["hooks", "ble", "hardware", "esp32", "status"]
+    }
+  ]
+}

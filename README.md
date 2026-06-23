@@ -12,7 +12,8 @@ Claude Code ──hooks──▶ emit-state.js ──HTTP:41973──▶ daemon 
                                                                  └─ ble:  ESP32(屏幕)
 ```
 
-完整设计见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，协议契约见 [`docs/PROTOCOL.md`](docs/PROTOCOL.md)，硬件/烧录见 [`docs/HARDWARE.md`](docs/HARDWARE.md)。
+完整设计见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，协议契约见 [`docs/PROTOCOL.md`](docs/PROTOCOL.md)，
+硬件/烧录见 [`docs/HARDWARE.md`](docs/HARDWARE.md)，日常运行见 [`docs/OPERATIONS.md`](docs/OPERATIONS.md)。
 
 ## 组成
 
@@ -46,7 +47,17 @@ Claude Code ──hooks──▶ emit-state.js ──HTTP:41973──▶ daemon 
 
 3. **安装插件，让 Claude Code 自动投递**
 
-   开发期可用：
+   持久安装（走 Claude Code 插件系统，跨会话生效、可在 `/plugin` 里开关）。
+   仓库根已带本地 marketplace 清单 `.claude-plugin/marketplace.json`，在 Claude Code 里执行：
+
+   ```
+   /plugin marketplace add /Users/wang/Documents/Dev/scm/CodePets
+   /plugin install claude-pets@codepets
+   ```
+
+   安装后重启 Claude Code 生效。
+
+   开发期临时跑（仅当前会话，退出即失效）：
 
    ```bash
    claude --plugin-dir ./plugin
@@ -57,7 +68,7 @@ Claude Code ──hooks──▶ emit-state.js ──HTTP:41973──▶ daemon 
 ## 测试
 
 ```bash
-cd daemon  && npm test    # 40 例：状态机/HTTP 层/mock 与 ble transport/config 契约/类型守卫
+cd daemon  && npm test    # 51 例：状态机/HTTP 层/mock 与 ble transport/config/usage 契约/类型守卫
 cd plugin  && npm test    # 12 例：hook 事件→状态映射 + 子进程集成（含 daemon 离线故障安全）
 ```
 
@@ -76,6 +87,19 @@ cd plugin  && npm test    # 12 例：hook 事件→状态映射 + 子进程集�
    cd daemon && CLAUDE_PETS_TRANSPORT=ble npm run dev
    ```
 
+## 日常运行（macOS launchd）
+
+真机链路确认后，建议把 daemon 交给当前用户的 `launchd` 托管，而不是长期占一个终端窗口。
+
+```bash
+cd daemon
+npm run service:install    # 安装/更新并立即启动
+npm run service:status     # 查看 launchd 状态 + /health
+npm run service:uninstall  # 停止并移除 LaunchAgent
+```
+
+安装细节、日志路径、环境变量与排障见 [`docs/OPERATIONS.md`](docs/OPERATIONS.md)。
+
 ## 配置
 
 | 环境变量 | 默认 | 说明 |
@@ -84,13 +108,19 @@ cd plugin  && npm test    # 12 例：hook 事件→状态映射 + 子进程集�
 | `CLAUDE_PETS_TRANSPORT` | `mock` | `mock` 或 `ble` |
 | `CLAUDE_PETS_DEVICE` | `claudePets` | ble 模式下按设备名过滤 |
 | `CLAUDE_PETS_DEBOUNCE_MS` | `120` | 状态跃迁防抖窗口 |
+| `CLAUDE_PETS_ACTIVE_TTL_MS` | `600000` | `RUNNING`/`WAITING` 会话无更新过期时间 |
+| `CLAUDE_PETS_IDLE_TTL_MS` | `3600000` | `IDLE` 会话无更新过期时间 |
+| `CLAUDE_PETS_CLAUDE_HISTORY` | `~/Library/Application Support/com.steipete.codexbar/history/claude.json` | CodexBar 的 Claude usage history 路径 |
+| `CLAUDE_PETS_USAGE_POLL_MS` | `60000` | 本地 usage 快照轮询周期；只读文件，不访问网络 |
 
 ## 状态
 
-- [x] 架构 / 协议设计文档
+- [x] 架构 / 协议 / 运维文档
 - [x] 插件 hook → daemon 投递（含单测 + 子进程集成测试）
 - [x] daemon 状态机 + mock 终端宠物（全链路可验证，状态机 + HTTP 层含单测 `npm test`）
 - [x] ESP32-S3 固件烧录 + BLE 广播/GATT/状态字节接收（真机已验证，见 `docs/HARDWARE.md`）
 - [x] 屏幕渲染（ST7305 反射屏，四状态表情真机随 BLE 正确切换）
-- [ ] daemon `ble` transport（`@abandonware/noble`）真机联调
+- [x] daemon `ble` transport（`@abandonware/noble`）真机联调（`plugin → daemon → noble BLE → ESP32 → ST7305` 已验证）
 - [x] ble transport 逻辑（已写，注入 fake noble 单测）
+- [x] Claude usage：复用本机 CodexBar 的 Claude history，显示 `5H LIMIT` / `WEEKLY`
+- [x] macOS 用户级 launchd 托管脚本（登录启动、崩溃重启、日志落盘）
