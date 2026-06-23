@@ -16,17 +16,37 @@ export class MockTransport implements Transport {
 
   async start(): Promise<void> {
     process.stdout.write('[mock] 虚拟宠物已就绪（终端渲染）\n');
-    await this.apply('IDLE', {});
   }
 
   async apply(state: PetState, meta: StateMeta = {}): Promise<void> {
     const f = FACES[state] ?? FACES.OFFLINE;
     const tool = meta.toolName ? ` <${meta.toolName}>` : '';
+    const usage = formatUsage(meta);
     const ts = new Date().toTimeString().slice(0, 8);
-    process.stdout.write(`[mock ${ts}] ${state.padEnd(8)} ${f.face}  ${f.note}${tool}\n`);
+    process.stdout.write(`[mock ${ts}] ${state.padEnd(8)} ${f.face}  ${f.note}${tool}${usage}\n`);
   }
 
   async stop(): Promise<void> {
     await this.apply('OFFLINE', {});
   }
+}
+
+function formatUsage(meta: StateMeta): string {
+  const usage = meta.usage;
+  if (!usage) return '';
+  const parts = [usage.fiveHour, usage.weekly]
+    .filter((g) => g != null)
+    .map((g) => `${g.name}=${g.pct}%${g.resetMinutes == null ? '' : `/${formatReset(g.resetMinutes)}`}`);
+  return parts.length ? `  usage: ${parts.join(' ')}` : '';
+}
+
+function formatReset(minutes: number): string {
+  if (minutes >= 24 * 60) {
+    const days = Math.floor(minutes / (24 * 60));
+    const hours = Math.floor((minutes % (24 * 60)) / 60);
+    return `${days}D${hours}H`;
+  }
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  return `${hours}H${mins}M`;
 }

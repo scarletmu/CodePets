@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import config from '../src/config';
+import config, { resolveUsageHistoryPath } from '../src/config';
 import { PET_STATES } from '../src/types';
 
 /*
@@ -38,5 +38,17 @@ test('默认值类型正确', () => {
   assert.ok(Number.isFinite(config.port));
   assert.equal(typeof config.host, 'string');
   assert.equal(typeof config.debounceMs, 'number');
+  assert.equal(typeof config.activeTtlMs, 'number');
+  assert.equal(typeof config.idleTtlMs, 'number');
+  assert.equal(typeof config.usage.historyPath, 'string');
+  assert.match(config.usage.historyPath, /claude\.json$/);
+  assert.equal(typeof config.usage.pollMs, 'number');
   assert.equal(config.ble.deviceName.length > 0, true);
+});
+
+test('usage history 默认读取 Claude history，并忽略旧 codex.json 默认值', () => {
+  assert.match(resolveUsageHistoryPath({}), /claude\.json$/);
+  assert.match(resolveUsageHistoryPath({ CLAUDE_PETS_CODEXBAR_HISTORY: '/tmp/codex.json' }), /claude\.json$/);
+  assert.equal(resolveUsageHistoryPath({ CLAUDE_PETS_CODEXBAR_HISTORY: '/tmp/custom-claude.json' }), '/tmp/custom-claude.json');
+  assert.equal(resolveUsageHistoryPath({ CLAUDE_PETS_CLAUDE_HISTORY: '/tmp/explicit.json' }), '/tmp/explicit.json');
 });

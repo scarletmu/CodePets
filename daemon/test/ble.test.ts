@@ -1,7 +1,7 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'events';
-import { BleTransport } from '../src/transports/ble';
+import { BleTransport, encodeStateFrame } from '../src/transports/ble';
 import config from '../src/config';
 
 /*
@@ -15,9 +15,9 @@ import config from '../src/config';
  */
 
 class FakeChar {
-  writes: number[] = [];
+  writes: Buffer[] = [];
   async writeAsync(buf: Buffer, _withoutResponse: boolean): Promise<void> {
-    this.writes.push(buf[0]);
+    this.writes.push(Buffer.from(buf));
   }
 }
 
@@ -55,6 +55,7 @@ class FakeNoble extends EventEmitter {
 }
 
 const flush = () => new Promise<void>((r) => setTimeout(r, 15));
+const firstBytes = (writes: Buffer[]) => writes.map((b) => b[0]);
 
 // 连到一个名为 claudePets 的设备，返回各句柄
 async function connectTo(name = config.ble.deviceName) {
@@ -103,7 +104,7 @@ test('未连接时缓存状态、不写入；连接后补发缓存', async () =>
   noble.emit('discover', new FakePeripheral(config.ble.deviceName, char));
   await flush();
 
-  assert.deepEqual(char.writes, [0x01]); // 连接后补发
+  assert.deepEqual(firstBytes(char.writes), [0x01]); // 连接后补发
 });
 
 test('连接后状态→字节编码正确', async () => {
@@ -113,7 +114,7 @@ test('连接后状态→字节编码正确', async () => {
   await t.apply('WAITING');
   await t.apply('OFFLINE');
   const { stateByte } = config;
-  assert.deepEqual(char.writes, [stateByte.IDLE, stateByte.RUNNING, stateByte.WAITING, stateByte.OFFLINE]);
+  assert.deepEqual(firstBytes(char.writes), [stateByte.IDLE, stateByte.RUNNING, stateByte.WAITING, stateByte.OFFLINE]);
 });
 
 test('设备名不匹配则忽略，不连接不写入', async () => {
@@ -124,14 +125,14 @@ test('设备名不匹配则忽略，不连接不写入', async () => {
   noble.emit('discover', new FakePeripheral('someOtherDevice', char));
   await flush();
   await t.apply('RUNNING');
-  assert.deepEqual(char.writes, []); // 从未连接
+  assert.deepEqual(firstBytes(char.writes), []); // 从未连接
 });
 
 test('stop() 连接时写 OFFLINE 并断开', async () => {
   const { t, char, peripheral } = await connectTo();
   await t.apply('RUNNING');
   await t.stop();
-  assert.equal(char.writes.at(-1), 0xff);
+  assert.equal(char.writes.at(-1)?.[0], 0xff);
   assert.equal(peripheral.connected, false);
 });
 
@@ -141,4 +142,37 @@ test('断开后自动重新扫描', async () => {
   peripheral.emit('disconnect');
   await flush();
   assert.equal(noble.scanning, true);
+});
+
+test('encodeStateFrame 带 usage 时写入兼容旧状态字节的紧凑 payload', () => {
+  const frame = encodeStateFrame('RUNNING', {
+    source: 'claude',
+    fiveHour: {
+      name: '5H LIMIT',
+      pct: 19,
+      resetMinutes: 277,
+      capturedAt: '2026-06-23T03:58:29Z',
+      resetsAt: '2026-06-23T08:36:01Z',
+    },
+    weekly: {
+      name: 'WEEKLY',
+      pct: 11,
+      resetMinutes: 4018,
+      capturedAt: '2026-06-23T03:58:29Z',
+      resetsAt: '2026-06-25T06:50:24Z',
+    },
+  });
+
+  assert.deepEqual([...frame!], [
+    config.stateByte.RUNNING,
+    8,
+    0x01,
+    0x03,
+    19,
+    11,
+    0x15,
+    0x01,
+    0xb2,
+    0x0f,
+  ]);
 });

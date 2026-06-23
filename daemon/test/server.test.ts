@@ -17,7 +17,7 @@ async function withServer(
   machine.onTransition((t) => seen.push(t));
   const server = createServer({
     machine,
-    getStatus: () => ({ state: machine.current, transport: 'mock' }),
+    getStatus: () => ({ ...machine.getStatus(), transport: 'mock' }),
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   const { port } = server.address() as AddressInfo;
@@ -40,7 +40,12 @@ test('GET /health 返回当前状态与 transport', async () => {
   await withServer(async (base) => {
     const res = await fetch(`${base}/health`);
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { ok: true, state: 'IDLE', transport: 'mock' });
+    assert.deepEqual(await res.json(), {
+      ok: true,
+      state: 'OFFLINE',
+      sessions: { active: 0, waiting: 0, running: 0, idle: 0 },
+      transport: 'mock',
+    });
   });
 });
 
@@ -66,7 +71,24 @@ test('POST /state 非法状态：400，状态不变', async () => {
     const res = await post(base, JSON.stringify({ state: 'NOPE' }));
     assert.equal(res.status, 400);
     assert.deepEqual(await res.json(), { ok: false, error: 'invalid state' });
-    assert.equal(machine.current, 'IDLE');
+    assert.equal(machine.current, 'OFFLINE');
+  });
+});
+
+test('GET /health 返回多会话聚合后的状态和计数', async () => {
+  await withServer(async (base) => {
+    await post(base, JSON.stringify({ state: 'RUNNING', sessionId: 'a' }));
+    await post(base, JSON.stringify({ state: 'WAITING', sessionId: 'b' }));
+    await post(base, JSON.stringify({ state: 'IDLE', sessionId: 'c' }));
+
+    const res = await fetch(`${base}/health`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), {
+      ok: true,
+      state: 'WAITING',
+      sessions: { active: 3, waiting: 1, running: 1, idle: 1 },
+      transport: 'mock',
+    });
   });
 });
 

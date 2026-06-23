@@ -13,6 +13,33 @@ export interface StateMeta {
   event?: string | null;
   sessionId?: string | null;
   toolName?: string | null;
+  usage?: UsageSnapshot | null;
+}
+
+export interface UsageGauge {
+  name: '5H LIMIT' | 'WEEKLY';
+  pct: number;
+  resetMinutes: number | null;
+  capturedAt: string | null;
+  resetsAt: string | null;
+}
+
+export interface UsageSnapshot {
+  source: 'claude';
+  fiveHour: UsageGauge | null;
+  weekly: UsageGauge | null;
+}
+
+export interface SessionSummary {
+  active: number;
+  waiting: number;
+  running: number;
+  idle: number;
+}
+
+export interface MachineStatus {
+  state: PetState;
+  sessions: SessionSummary;
 }
 
 // 状态跃迁事件

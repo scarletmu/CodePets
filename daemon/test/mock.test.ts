@@ -23,11 +23,11 @@ test('name 为 mock', () => {
   assert.equal(new MockTransport().name, 'mock');
 });
 
-test('start() 打印就绪并渲染初始 IDLE', async () => {
+test('start() 打印就绪但不自行渲染初始状态', async () => {
   const t = new MockTransport();
   const out = await captureStdout(() => t.start());
   assert.match(out, /虚拟宠物已就绪/);
-  assert.match(out, /IDLE/);
+  assert.doesNotMatch(out, /IDLE|RUNNING|WAITING|OFFLINE/);
 });
 
 test('每个状态渲染对应标签', async () => {
@@ -54,6 +54,26 @@ test('apply 不带 toolName 时不渲染尖括号', async () => {
   const t = new MockTransport();
   const out = await captureStdout(() => t.apply('RUNNING'));
   assert.doesNotMatch(out, /</);
+});
+
+test('apply 带 usage 时渲染 Claude 用量', async () => {
+  const t = new MockTransport();
+  const out = await captureStdout(() =>
+    t.apply('RUNNING', {
+      usage: {
+        source: 'claude',
+        fiveHour: {
+          name: '5H LIMIT',
+          pct: 19,
+          resetMinutes: 277,
+          capturedAt: '2026-01-01T00:20:00Z',
+          resetsAt: '2026-01-01T04:37:00Z',
+        },
+        weekly: null,
+      },
+    })
+  );
+  assert.match(out, /5H LIMIT=19%\/4H37M/);
 });
 
 test('stop() 渲染 OFFLINE', async () => {

@@ -3,7 +3,8 @@ import config from './config';
 import { StateMachine } from './state';
 import { createServer } from './server';
 import { MockTransport } from './transports/mock';
-import type { Transport } from './types';
+import type { StateMeta, Transport, UsageSnapshot } from './types';
+import { CodexBarClaudeUsageProvider, sameUsage } from './usage';
 
 /*
  * claudePets bridge daemon 入口：
@@ -26,21 +27,43 @@ export function loadTransport(name: string): Transport {
 }
 
 async function main(): Promise<void> {
-  const machine = new StateMachine({ debounceMs: config.debounceMs });
+  const machine = new StateMachine({
+    debounceMs: config.debounceMs,
+    activeTtlMs: config.activeTtlMs,
+    idleTtlMs: config.idleTtlMs,
+  });
   const transport = loadTransport(config.transport);
+  const usageProvider = new CodexBarClaudeUsageProvider({ historyPath: config.usage.historyPath });
+  let currentUsage: UsageSnapshot | null = usageProvider.read();
+
+  const applyTransport = (state: typeof machine.current, meta: StateMeta = {}) => {
+    const enriched: StateMeta = currentUsage ? { ...meta, usage: currentUsage } : meta;
+    return transport.apply(state, enriched);
+  };
 
   machine.onTransition(({ from, to, meta }) => {
     console.log(`[daemon] ${from} → ${to}`);
-    Promise.resolve(transport.apply(to, meta)).catch((e: Error) =>
+    Promise.resolve(applyTransport(to, meta)).catch((e: Error) =>
       console.warn('[daemon] transport.apply 出错：', e.message)
     );
   });
 
   await transport.start();
+  await applyTransport(machine.current, { event: 'DaemonStart' });
+
+  const usageTimer = setInterval(() => {
+    const next = usageProvider.read();
+    if (sameUsage(currentUsage, next)) return;
+    currentUsage = next;
+    Promise.resolve(applyTransport(machine.current, { event: 'UsageUpdate' })).catch((e: Error) =>
+      console.warn('[daemon] usage 更新下发失败：', e.message)
+    );
+  }, config.usage.pollMs);
+  usageTimer.unref();
 
   const server = createServer({
     machine,
-    getStatus: () => ({ state: machine.current, transport: transport.name }),
+    getStatus: () => ({ ...machine.getStatus(), transport: transport.name, usage: currentUsage }),
   });
 
   server.listen(config.port, config.host, () => {
@@ -50,6 +73,7 @@ async function main(): Promise<void> {
 
   const shutdown = async () => {
     console.log('\n[daemon] 退出中…');
+    clearInterval(usageTimer);
     server.close();
     try {
       await transport.stop();

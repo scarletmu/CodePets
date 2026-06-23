@@ -1,4 +1,6 @@
 import type { PetState } from './types';
+import os from 'os';
+import path from 'path';
 
 // 集中配置，全部可由环境变量覆盖。见 docs/ARCHITECTURE.md。
 export interface BleConfig {
@@ -12,8 +14,28 @@ export interface Config {
   port: number;
   transport: 'mock' | 'ble' | string;
   debounceMs: number;
+  activeTtlMs: number;
+  idleTtlMs: number;
+  usage: UsageConfig;
   ble: BleConfig;
   stateByte: Record<PetState, number>;
+}
+
+export interface UsageConfig {
+  historyPath: string;
+  pollMs: number;
+}
+
+const codexBarHistoryDir = path.join(os.homedir(), 'Library', 'Application Support', 'com.steipete.codexbar', 'history');
+const defaultClaudeHistoryPath = path.join(codexBarHistoryDir, 'claude.json');
+
+export function resolveUsageHistoryPath(env: Record<string, string | undefined> = process.env): string {
+  if (env.CLAUDE_PETS_CLAUDE_HISTORY) return env.CLAUDE_PETS_CLAUDE_HISTORY;
+
+  const legacyPath = env.CLAUDE_PETS_CODEXBAR_HISTORY;
+  if (legacyPath && path.basename(legacyPath) !== 'codex.json') return legacyPath;
+
+  return defaultClaudeHistoryPath;
 }
 
 const config: Config = {
@@ -23,6 +45,16 @@ const config: Config = {
 
   // 状态跃迁防抖：n 毫秒内的连续变化合并，取最后一个（0 表示关闭）
   debounceMs: Number(process.env.CLAUDE_PETS_DEBOUNCE_MS || 120),
+
+  // session 清理：防止异常退出的 Claude 会话把全局状态永久卡住。
+  activeTtlMs: Number(process.env.CLAUDE_PETS_ACTIVE_TTL_MS || 10 * 60 * 1000),
+  idleTtlMs: Number(process.env.CLAUDE_PETS_IDLE_TTL_MS || 60 * 60 * 1000),
+
+  // usage 来自本机 CodexBar 已落盘的 Claude history，避免 claudePets 自己重复发起网络查询。
+  usage: {
+    historyPath: resolveUsageHistoryPath(),
+    pollMs: Number(process.env.CLAUDE_PETS_USAGE_POLL_MS || 60 * 1000),
+  },
 
   // BLE 契约（见 docs/PROTOCOL.md，须与固件一致）
   ble: {
