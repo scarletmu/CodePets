@@ -138,10 +138,14 @@ export class StateMachine extends EventEmitter {
     return 'OFFLINE';
   }
 
+  private ttlFor(state: PetState): number {
+    return state === 'IDLE' ? this.idleTtlMs : this.activeTtlMs;
+  }
+
   private pruneExpired(now: number): boolean {
     let changed = false;
     for (const [sessionId, session] of this.sessions) {
-      const ttl = session.state === 'IDLE' ? this.idleTtlMs : this.activeTtlMs;
+      const ttl = this.ttlFor(session.state);
       if (this.isExpired(session.updatedAt, ttl, now)) {
         this.sessions.delete(sessionId);
         changed = true;
@@ -158,7 +162,7 @@ export class StateMachine extends EventEmitter {
 
     let nextExpiresAt: number | null = null;
     for (const session of this.sessions.values()) {
-      const ttl = session.state === 'IDLE' ? this.idleTtlMs : this.activeTtlMs;
+      const ttl = this.ttlFor(session.state);
       if (!Number.isFinite(ttl) || ttl < 0) continue;
       const expiresAt = session.updatedAt + ttl;
       if (nextExpiresAt == null || expiresAt < nextExpiresAt) nextExpiresAt = expiresAt;

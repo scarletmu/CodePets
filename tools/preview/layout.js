@@ -204,7 +204,6 @@ function drawRightPanel(fb, ctx) {
 function usageGauges(ctx) {
   const out = [];
   if (ctx.fiveHour) out.push({ name: '5H LIMIT', ...ctx.fiveHour });
-  else if (ctx.session) out.push({ name: '5H LIMIT', ...ctx.session });
   if (ctx.weekly) out.push({ name: 'WEEKLY', ...ctx.weekly });
   return out;
 }
