@@ -8,7 +8,8 @@
  * 收到状态后在反射屏(ST7305, SPI, 400x300 横屏) 渲染 HUD。
  * HUD 布局是 tools/preview/layout.js 的逐像素移植（"宠物主角 + 薄边栏"）：
  *   顶栏 : 时钟(RTC) · BLE 连接 · 电池
- *   中部 : 宠物精灵槽（导入的 8-bit 像素形象）+ 状态徽标列
+ *   中部 : 宠物精灵槽（导入的 8-bit 像素形象）+ 右侧面板
+ *          （状态图标/名字头 + 5H LIMIT/WEEKLY 用量血条）
  *   底栏 : 温度 · 湿度(SHTC3)
  * layout.js 是布局的唯一真源；改布局先改它、预览满意后再同步到此文件。
  *
@@ -63,6 +64,11 @@ volatile uint8_t g_state = ST_IDLE;
 volatile bool g_dirty = true;
 volatile bool g_connected = false;
 
+struct UsageGaugeState { bool valid; int pct; uint16_t resetMinutes; };
+static const uint16_t USAGE_RESET_UNKNOWN = 0xFFFF;
+UsageGaugeState g_usage5h = { false, 0, USAGE_RESET_UNKNOWN };
+UsageGaugeState g_usageWeekly = { false, 0, USAGE_RESET_UNKNOWN };
+
 // 传感器快照（由 readSensors() 刷新；哨兵值表示读取失败/未知）
 int   g_batt = -1;          // 电量 0..100，-1=未知
 float g_temp = NAN;         // °C
@@ -75,6 +81,9 @@ static const int TOP_H = 34, BOT_H = 34, PAD = 8;
 // 中部横向二分：宠物围栏（左）| 状态徽标（右）——两侧都往里收，避免一边孤岛留空
 static const int PET_X = 16, PET_W = 196;  // 宠物围栏区
 static const int COL_X = 224;              // 状态列左界
+
+// 宠物围栏矩形（在顶部声明，避免 Arduino 自动原型插到结构体定义之前）
+struct PenRect { int x, y, w, h, scale, vpad; };
 
 // U8g2 内置字体（顶/底栏正文、状态名大字、活动小字、问号）
 #define FONT_BAR    u8g2_font_helvB12_tr
@@ -183,21 +192,25 @@ static void drawBottomBar(float temp, float humidity) {
   drawDrop(W - PAD - u8g2->getStrWidth(hStr) - 16, y + 6);
 }
 
-// ---- 宠物精灵槽（围栏填满左区→有存在感；上下留白避开横栏；精灵居中）--------
-static void drawPet() {
+// ---- 宠物围栏几何（精灵渲染与右侧面板共用，以便血条对齐围栏边）------------
+// 与 tools/preview/layout.js petPenRect() 同步。
+static PenRect petPenRect() {
   const int vpad = 14, margin = 16;              // vpad=精灵↔围栏间隙；margin=离上下栏留白
   int bandTop = TOP_H, bandBot = H - BOT_H;
   int maxSpriteH = (bandBot - bandTop) - 2 * (vpad + margin);
   int scale = maxSpriteH / PET_SPRITE_H; if (scale < 1) scale = 1;
-
-  int spriteW = PET_SPRITE_W * scale, spriteH = PET_SPRITE_H * scale;
-  int boxW = PET_W, boxH = spriteH + 2 * vpad, boxX = PET_X;
+  int boxH = PET_SPRITE_H * scale + 2 * vpad;
   int boxY = bandTop + (bandBot - bandTop - boxH) / 2;
+  return { PET_X, boxY, PET_W, boxH, scale, vpad };
+}
 
-  u8g2->drawRFrame(boxX, boxY, boxW, boxH, 14);
-  int px = boxX + (boxW - spriteW) / 2;           // 精灵在围栏内居中
+// 围栏填满左区→有存在感；上下留白避开横栏；精灵居中。
+static void drawPet() {
+  PenRect p = petPenRect();
+  u8g2->drawRFrame(p.x, p.y, p.w, p.h, 14);
+  int px = p.x + (p.w - PET_SPRITE_W * p.scale) / 2;   // 精灵在围栏内居中
   drawSpriteScaled(PET_SPRITE, PET_SPRITE_W, PET_SPRITE_H, PET_SPRITE_STRIDE,
-                   px, boxY + vpad, scale);
+                   px, p.y + p.vpad, p.scale);
 }
 
 // ---- 状态徽标列（右）-------------------------------------------------------
@@ -226,7 +239,48 @@ static void drawStateIcon(int cx, int cy, uint8_t st) {
   }
 }
 
-static void drawStateColumn(uint8_t st, const char* upStr) {
+// 复古分段血条：实心填充到 pct，每 10% 用背景色凿一道缺口 → 读作 10 格。
+static void drawGauge(int x, int y, int w, int h, int pct) {
+  u8g2->drawFrame(x, y, w, h);
+  int ix = x + 2, iy = y + 2, iw = w - 4, ih = h - 4;
+  int p = pct < 0 ? 0 : (pct > 100 ? 100 : pct);
+  u8g2->drawBox(ix, iy, (iw * p + 50) / 100, ih);
+  u8g2->setDrawColor(0);
+  for (int i = 1; i < 10; i++) u8g2->drawVLine(ix + (iw * i + 5) / 10, iy, ih);
+  u8g2->setDrawColor(1);
+}
+
+static void formatReset(char* out, size_t outSize, uint16_t minutes) {
+  if (minutes == USAGE_RESET_UNKNOWN) {
+    out[0] = '\0';
+    return;
+  }
+  if (minutes >= 24 * 60) {
+    uint16_t days = minutes / (24 * 60);
+    uint16_t hours = (minutes % (24 * 60)) / 60;
+    snprintf(out, outSize, "%uD%uH", days, hours);
+    return;
+  }
+  snprintf(out, outSize, "%uH%uM", minutes / 60, minutes % 60);
+}
+
+// 一个血条组：名字(左) · reset 倒计时(右) / 条 / 用量 %(右)。与 layout.js drawGaugeGroup 同步。
+static void drawGaugeGroup(int x, int y, int w, const char* name, const UsageGaugeState& gauge) {
+  u8g2->setFont(FONT_SMALL);
+  textTop(x, y, name);
+  char reset[12];
+  formatReset(reset, sizeof reset, gauge.valid ? gauge.resetMinutes : USAGE_RESET_UNKNOWN);
+  if (reset[0]) textTopRight(x + w, y, reset);
+  drawGauge(x, y + 10, w, 12, gauge.valid ? gauge.pct : 0);
+  char pctStr[8];
+  if (gauge.valid) snprintf(pctStr, sizeof pctStr, "%d%%", gauge.pct);
+  else             strcpy(pctStr, "--%");
+  textTopRight(x + w, y + 26, pctStr);
+}
+
+// 右侧面板：状态字头（图标+名字）在上，5H LIMIT/WEEKLY 用量血条在下；血条从底部
+// 对齐——最后一组的 %-行底边与围栏底边齐平。用量由 daemon 从 CodexBar 本地 Claude history 下发。
+static void drawRightPanel(uint8_t st) {
   const char* label;
   switch (st) {
     case ST_RUNNING: label = "RUNNING"; break;
@@ -235,17 +289,20 @@ static void drawStateColumn(uint8_t st, const char* upStr) {
     default:         label = "IDLE";    break;
   }
   int colX = COL_X, colW = W - colX - PAD, cx = colX + colW / 2;
-  int iconCy = TOP_H + 72;
+  int penBottom = petPenRect().y + petPenRect().h;
 
-  drawStateIcon(cx, iconCy, st);
+  const int PITCH = 46, GROUP_BOTTOM = 33;       // %-行底边在组内的偏移
+  int lastY  = penBottom - GROUP_BOTTOM;         // WEEKLY
+  int firstY = lastY - PITCH;                    // 5H LIMIT
 
+  const int ICON = 24, WORD = 14;                // 字头在血条上方剩余空间里居中
+  int headTop = TOP_H + (firstY - TOP_H - (ICON + 6 + WORD)) / 2;
+  drawStateIcon(cx, headTop + 12, st);
   u8g2->setFont(FONT_LABEL);
-  textTopCentered(cx, iconCy + 34, label);
+  textTopCentered(cx, headTop + ICON + 6, label);
 
-  if (upStr && upStr[0]) {
-    u8g2->setFont(FONT_SMALL);
-    textTopCentered(cx, iconCy + 72, upStr);
-  }
+  drawGaugeGroup(colX, firstY, colW, "5H LIMIT", g_usage5h);
+  drawGaugeGroup(colX, lastY,  colW, "WEEKLY",   g_usageWeekly);
 }
 
 // ====== 板载传感器读取（Arduino Wire / ADC）======
@@ -358,12 +415,6 @@ static void readSensors() {
 void renderHud(uint8_t st) {
   if (!u8g2) return;
 
-  char up[12] = "";
-  if (st != ST_OFFLINE) {
-    uint32_t s = millis() / 1000;
-    snprintf(up, sizeof up, "UP %lu:%02lu", (unsigned long)(s / 60), (unsigned long)(s % 60));
-  }
-
   u8g2->clearBuffer();
   u8g2->setDrawColor(1);
   u8g2->drawFrame(0, 0, W, H);                               // 外框
@@ -371,7 +422,7 @@ void renderHud(uint8_t st) {
   drawTopBar(g_clock, g_batt, g_connected);
   drawBottomBar(g_temp, g_humi);
   drawPet();
-  drawStateColumn(st, up);
+  drawRightPanel(st);
 
   u8g2->sendBuffer();
 }
@@ -381,14 +432,57 @@ void applyState(uint8_t st) {
   g_dirty = true;
 }
 
+static uint8_t frameByte(const NimBLEAttValue& v, size_t i) {
+  return (uint8_t)v[i];
+}
+
+static uint16_t frameLe16(const NimBLEAttValue& v, size_t i) {
+  return (uint16_t)frameByte(v, i) | ((uint16_t)frameByte(v, i + 1) << 8);
+}
+
+static void setUsageGauge(UsageGaugeState* gauge, bool present, uint8_t pct, uint16_t resetMinutes) {
+  if (!present || pct == 0xFF) {
+    gauge->valid = false;
+    gauge->pct = 0;
+    gauge->resetMinutes = USAGE_RESET_UNKNOWN;
+    return;
+  }
+  gauge->valid = true;
+  gauge->pct = pct > 100 ? 100 : pct;
+  gauge->resetMinutes = resetMinutes;
+}
+
+static void applyUsagePayloadV1(const NimBLEAttValue& v, size_t offset, size_t len) {
+  if (len < 8) return;
+  uint8_t flags = frameByte(v, offset + 1);
+  setUsageGauge(&g_usage5h,     flags & 0x01, frameByte(v, offset + 2), frameLe16(v, offset + 4));
+  setUsageGauge(&g_usageWeekly, flags & 0x02, frameByte(v, offset + 3), frameLe16(v, offset + 6));
+}
+
+static void applyPayload(const NimBLEAttValue& v, size_t offset, size_t len) {
+  if (len == 0) return;
+  uint8_t type = frameByte(v, offset);
+  if (type == 0x01) applyUsagePayloadV1(v, offset, len);
+}
+
+static void applyFrame(const NimBLEAttValue& v) {
+  size_t len = v.size();
+  if (len < 1) return;
+
+  g_state = frameByte(v, 0);          // byte 0 remains the legacy state byte
+  if (len >= 2) {
+    size_t payloadLen = frameByte(v, 1);
+    if (payloadLen <= len - 2) applyPayload(v, 2, payloadLen);
+  }
+  g_dirty = true;
+}
+
 // ---- BLE 回调 ----
 class StateCallbacks : public NimBLECharacteristicCallbacks {
   // NimBLE 2.x：onWrite 签名新增 NimBLEConnInfo& 参数
   void onWrite(NimBLECharacteristic* c, NimBLEConnInfo& connInfo) override {
     NimBLEAttValue v = c->getValue();
-    if (v.size() >= 1) {
-      applyState((uint8_t)v[0]); // 第一版只读 byte 0；TLV 扩展见 PROTOCOL.md §3
-    }
+    applyFrame(v);
   }
 };
 

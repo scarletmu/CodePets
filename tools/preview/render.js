@@ -9,7 +9,8 @@ import { FrameBuffer } from './framebuffer.js';
 import { drawHud, W, H } from './layout.js';
 import { mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { homedir } from 'node:os';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(HERE, 'out');
@@ -23,15 +24,23 @@ const customPath = join(HERE, 'custom-sprite.json');
 const useCustom = !process.argv.includes('--placeholder') && existsSync(customPath);
 const customSprite = useCustom ? JSON.parse(readFileSync(customPath, 'utf8')) : null;
 
-// representative context per state
+// representative context per state (mock — mirrors the richer payload the wire
+// protocol will eventually carry; see detailLines() in layout.js)
 const CTX = {
-  IDLE:    { state: 'IDLE',    toolName: '',     uptime: '12:34', bleConnected: true },
-  RUNNING: { state: 'RUNNING', toolName: 'Bash', uptime: '12:35', bleConnected: true },
-  WAITING: { state: 'WAITING', toolName: 'Edit', uptime: '12:36', bleConnected: true },
-  OFFLINE: { state: 'OFFLINE', toolName: '',     uptime: '',      bleConnected: false },
+  IDLE:    { state: 'IDLE',    bleConnected: true },
+  RUNNING: { state: 'RUNNING', bleConnected: true },
+  WAITING: { state: 'WAITING', bleConnected: true },
+  OFFLINE: { state: 'OFFLINE', bleConnected: false },
 };
 
-const COMMON = { battery: 78, temp: 24.3, humidity: 48, clock: '09:42', frame, customSprite };
+// Usage is host-global, not per-state. Prefer CodexBar's local Claude history
+// cache so the preview does not issue its own network query; fall back to a stable sample.
+const USAGE = readCodexBarClaudeUsage() ?? {
+  fiveHour: { pct: 19, reset: '4H37M' },
+  weekly:   { pct: 11, reset: '2D18H' },
+};
+
+const COMMON = { battery: 78, temp: 24.3, humidity: 48, clock: '09:42', frame, customSprite, ...USAGE };
 
 const states = Object.keys(CTX);
 for (const s of states) {
@@ -61,3 +70,52 @@ place(tiles[3], W + GAP, H + GAP);
 sheet.toPNG(join(OUT, 'all.png'), { upscale: 1 });
 
 console.log(`rendered ${states.length} states (frame ${frame}) -> ${OUT}`);
+
+function readCodexBarClaudeUsage() {
+  const defaultHistoryPath = join(homedir(), 'Library', 'Application Support', 'com.steipete.codexbar', 'history', 'claude.json');
+  const legacyPath = process.env.CLAUDE_PETS_CODEXBAR_HISTORY;
+  const historyPath = process.env.CLAUDE_PETS_CLAUDE_HISTORY ||
+    (legacyPath && basename(legacyPath) !== 'codex.json' ? legacyPath : defaultHistoryPath);
+  if (!existsSync(historyPath)) return null;
+
+  let history;
+  try {
+    history = JSON.parse(readFileSync(historyPath, 'utf8'));
+  } catch {
+    return null;
+  }
+
+  const accounts = history?.accounts;
+  if (!accounts || typeof accounts !== 'object') return null;
+  const preferred = typeof history.preferredAccountKey === 'string' ? history.preferredAccountKey : null;
+  const windows = (preferred && Array.isArray(accounts[preferred]))
+    ? accounts[preferred]
+    : Object.values(accounts).find(Array.isArray);
+  if (!Array.isArray(windows)) return null;
+
+  const fiveHour = toGauge(windows.find((w) => w?.windowMinutes === 300));
+  const weekly = toGauge(windows.find((w) => w?.windowMinutes === 10080 && w?.name === 'weekly'));
+  if (!fiveHour && !weekly) return null;
+  return { fiveHour, weekly };
+}
+
+function toGauge(window) {
+  if (!Array.isArray(window?.entries)) return null;
+  const latest = window.entries
+    .filter((e) => typeof e?.capturedAt === 'string' && typeof e?.usedPercent === 'number')
+    .sort((a, b) => Date.parse(b.capturedAt) - Date.parse(a.capturedAt))[0];
+  if (!latest) return null;
+  return {
+    pct: Math.max(0, Math.min(100, Math.round(latest.usedPercent))),
+    reset: formatReset(latest.resetsAt),
+  };
+}
+
+function formatReset(resetsAt) {
+  if (typeof resetsAt !== 'string') return '';
+  const resetMs = Date.parse(resetsAt);
+  if (!Number.isFinite(resetMs)) return '';
+  const minutes = Math.max(0, Math.ceil((resetMs - Date.now()) / 60000));
+  if (minutes >= 24 * 60) return `${Math.floor(minutes / (24 * 60))}D${Math.floor((minutes % (24 * 60)) / 60)}H`;
+  return `${Math.floor(minutes / 60)}H${minutes % 60}M`;
+}

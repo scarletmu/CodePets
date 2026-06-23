@@ -2,7 +2,8 @@
 //
 // "Pet hero + thin bars" (400x300, landscape, 1-bit). Zones:
 //   top bar    : clock (RTC) · BLE link · battery
-//   center     : pet sprite slot (importable 8-bit art) + state badge column
+//   center     : pet sprite slot (importable 8-bit art) + right panel
+//                 (state icon/word header above 5H LIMIT/WEEKLY usage gauges)
 //   bottom bar : temperature · humidity (SHTC3)
 //
 // drawHud(fb, ctx) renders one frame. The firmware renderFace() mirrors these
@@ -62,7 +63,7 @@ export function drawHud(fb, ctx) {
   drawTopBar(fb, { clock, battery, bleConnected });
   drawBottomBar(fb, { temp, humidity });
   drawSprite(fb, state, frame, ctx.customSprite);
-  drawStateColumn(fb, { state, toolName, uptime });
+  drawRightPanel(fb, { ...ctx, state });
 }
 
 // --- top bar --------------------------------------------------------------
@@ -137,59 +138,95 @@ function drawDrop(fb, x, y) {
 }
 
 // --- pet sprite slot ------------------------------------------------------
-// The pen fills the left zone (horizontal presence) and clears both bars
-// (vertical breathing room); the pet is scaled to the largest integer multiple
-// that fits and centered in it.
+// Geometry of the pet "pen" (left enclosure). Shared so the right panel can
+// align its gauges to the pen's edges. The pet is scaled to the largest integer
+// multiple that fits while keeping vertical breathing room from both bars.
+const PEN_VPAD = 14;                                // sprite↔frame gap, top/bottom (hug)
+const PEN_MARGIN = 16;                              // clearance from top/bottom bars
+function petPenRect(customSprite) {
+  const gw = customSprite ? customSprite.w : 16;
+  const gh = customSprite ? customSprite.h : 16;
+  const bandTop = TOP_H, bandBot = H - BOT_H;
+  const maxSpriteH = (bandBot - bandTop) - 2 * (PEN_VPAD + PEN_MARGIN);
+  const scale = Math.max(1, Math.floor(maxSpriteH / gh));
+  const boxH = gh * scale + 2 * PEN_VPAD;
+  const boxY = bandTop + Math.round((bandBot - bandTop - boxH) / 2);
+  return { x: PET_X, y: boxY, w: PET_W, h: boxH, scale, gw, vpad: PEN_VPAD };
+}
+
 function drawSprite(fb, state, frame, customSprite) {
-  let grid, gw, gh;
+  let grid;
   if (customSprite) {
-    grid = customSprite.grid; gw = customSprite.w; gh = customSprite.h;
+    grid = customSprite.grid;
   } else {
     const alt = frame % 2 === 1;
     const key = alt && SPRITES[`${state}_ALT`] ? `${state}_ALT` : state;
-    grid = SPRITES[key] ?? SPRITES.IDLE; gw = gh = 16;
+    grid = SPRITES[key] ?? SPRITES.IDLE;
   }
-
-  const vpad = 14;                                  // sprite↔frame gap, top/bottom (hug)
-  const margin = 16;                                // clearance from top/bottom bars
-  const bandTop = TOP_H, bandBot = H - BOT_H;
-
-  // largest integer scale that keeps the pen clear of the bars
-  const maxSpriteH = (bandBot - bandTop) - 2 * (vpad + margin);
-  const scale = Math.max(1, Math.floor(maxSpriteH / gh));
-
-  const spriteW = gw * scale, spriteH = gh * scale;
-  const boxH = spriteH + 2 * vpad;
-  const boxW = PET_W;                               // pen fills its zone → presence, not a slot
-  const boxX = PET_X;
-  const boxY = bandTop + Math.round((bandBot - bandTop - boxH) / 2);
-
-  fb.drawRFrame(boxX, boxY, boxW, boxH, 14);        // enclosure ("pen")
-  const px = boxX + Math.round((boxW - spriteW) / 2);
-  fb.drawSprite(grid, px, boxY + vpad, scale);      // pet centered in the pen
+  const { x, y, w, h, scale, gw, vpad } = petPenRect(customSprite);
+  fb.drawRFrame(x, y, w, h, 14);                    // enclosure ("pen")
+  const px = x + Math.round((w - gw * scale) / 2);
+  fb.drawSprite(grid, px, y + vpad, scale);         // pet centered in the pen
 }
 
-// --- state badge column (right) -------------------------------------------
-function drawStateColumn(fb, { state, toolName, uptime }) {
-  const meta = STATE_META[state] ?? STATE_META.IDLE;
-  const colX = COL_X;
-  const colW = W - colX - PAD;
-  const cx = colX + colW / 2;
+// --- right panel: state header + usage gauges -----------------------------
+// State is conveyed mainly by the pet; here it's a compact header (icon + word)
+// above an RPG-style resource HUD: 5H LIMIT and WEEKLY usage,
+// each a retro segmented "health bar" + used % + reset countdown. Usage is
+// session-global and slow-moving, so it costs at most a trickle of BLE traffic
+// and never forces a periodic redraw.
+function drawRightPanel(fb, ctx) {
+  const meta = STATE_META[ctx.state] ?? STATE_META.IDLE;
+  const colX = COL_X, colW = W - colX - PAD;
+  const cx = colX + Math.round(colW / 2);
+  const gauges = usageGauges(ctx);
 
-  // icon
-  const iconCy = TOP_H + 72;
-  drawStateIcon(fb, cx, iconCy, meta.icon);
+  // Gauges are bottom-anchored: the LAST group's %-line bottom sits level with
+  // the pet pen's bottom edge (visual centre of gravity reads better aligned to
+  // the number than to the bar).
+  const PITCH = 46, GROUP_BOTTOM = 33;   // %-line bottom offset within a group
+  const penBottom = (() => { const p = petPenRect(ctx.customSprite); return p.y + p.h; })();
+  const lastY = penBottom - GROUP_BOTTOM;
+  const firstY = lastY - Math.max(0, gauges.length - 1) * PITCH;
 
-  // label
-  drawStrCentered(fb, cx, iconCy + 34, meta.label, 2);
+  // header (state icon + word) centered in the space above the first gauge
+  const ICON = 24, WORD = 7 * 2;
+  const headTop = TOP_H + Math.round((firstY - TOP_H - (ICON + 6 + WORD)) / 2);
+  drawStateIcon(fb, cx, headTop + 12, meta.icon);
+  drawStrCentered(fb, cx, headTop + ICON + 6, meta.label, 2);
 
-  // activity (toolName) — small, uppercased to suit the font
-  if (toolName) {
-    drawStrCentered(fb, cx, iconCy + 64, toolName.toUpperCase(), 1);
-  }
-  if (uptime) {
-    drawStrCentered(fb, cx, iconCy + 86, `UP ${uptime}`, 1);
-  }
+  let y = firstY;
+  for (const g of gauges) { drawGaugeGroup(fb, colX, y, colW, g); y += PITCH; }
+}
+
+// usage gauges to show, in order. Host-global (not per-state) — pulled from
+// ctx.fiveHour / ctx.weekly (read from CodexBar's Claude history by render.js when available).
+function usageGauges(ctx) {
+  const out = [];
+  if (ctx.fiveHour) out.push({ name: '5H LIMIT', ...ctx.fiveHour });
+  else if (ctx.session) out.push({ name: '5H LIMIT', ...ctx.session });
+  if (ctx.weekly) out.push({ name: 'WEEKLY', ...ctx.weekly });
+  return out;
+}
+
+// one gauge block: name (left) · reset countdown (right) / bar / used %.
+function drawGaugeGroup(fb, x, y, w, g) {
+  drawStr(fb, x, y, g.name, 1);
+  if (g.reset) drawStrRight(fb, x + w, y, g.reset, 1);
+  drawGauge(fb, x, y + 10, w, 12, g.pct);
+  drawStrRight(fb, x + w, y + 26, `${Math.round(g.pct)}%`, 1);
+}
+
+// retro segmented health bar: solid fill to pct, with a 1px notch every 10%
+// (drawn in bg color) so it reads as 10 discrete cells — the "bit-game" look.
+function drawGauge(fb, x, y, w, h, pct) {
+  fb.drawFrame(x, y, w, h);
+  const ix = x + 2, iy = y + 2, iw = w - 4, ih = h - 4;
+  const p = Math.max(0, Math.min(100, pct ?? 0));
+  fb.drawBox(ix, iy, Math.round((iw * p) / 100), ih);
+  fb.setDrawColor(0);
+  for (let i = 1; i < 10; i++) fb.drawVLine(ix + Math.round((iw * i) / 10), iy, ih);
+  fb.setDrawColor(1);
 }
 
 function drawStateIcon(fb, cx, cy, icon) {
