@@ -2,7 +2,7 @@
  * claudePets ESP32 固件（NimBLE peripheral）
  *
  * 角色：BLE 外设，广播名 "claudePets"，暴露一个 State 特征。
- * daemon 作为 central 连接并写入单字节状态（见 docs/PROTOCOL.md）：
+ * daemon 作为 central 连接并写入单字节状态（见 docs/40-api/README.md）：
  *   0x00 IDLE / 0x01 RUNNING / 0x02 WAITING / 0xFF OFFLINE
  *
  * 收到状态后在反射屏(ST7305, SPI, 400x300 横屏) 渲染 HUD。
@@ -13,7 +13,7 @@
  *   底栏 : 温度 · 湿度(SHTC3)
  * layout.js 是布局的唯一真源；改布局先改它、预览满意后再同步到此文件。
  *
- * 目标板：Waveshare ESP32-S3-RLCD-4.2（引脚/工具链/烧录见 docs/HARDWARE.md）。
+ * 目标板：Waveshare ESP32-S3-RLCD-4.2（引脚/工具链/烧录见 docs/25-hardware/README.md）。
  *
  * 依赖库（Arduino 库管理器安装）：NimBLE-Arduino(2.x)、U8g2。
  * 屏驱动 ST7305_U8g2.{h,cpp} 随固件一同编译（来自 Waveshare 官方示例）。
@@ -27,14 +27,14 @@
 #include "ST7305_U8g2.h"
 #include "sprite_data.h"
 
-// ---- 板载传感器（引脚/地址来自官方示例，见 docs/HARDWARE.md）----
+// ---- 板载传感器（引脚/地址来自官方示例，见 docs/25-hardware/README.md）----
 #define I2C_SDA_PIN   13
 #define I2C_SCL_PIN   14
 #define BAT_ADC_PIN   4          // ADC1_CH3，外部 1/3 分压
 #define SHTC3_ADDR    0x70
 #define PCF85063_ADDR 0x51
 
-// ---- 协议契约：须与 docs/PROTOCOL.md / daemon config.js 一致 ----
+// ---- 协议契约：须与 docs/40-api/README.md / daemon config.js 一致 ----
 static const char* SERVICE_UUID    = "6b9a0001-7e4c-4a5b-9c2d-1f3e5a7c9b00";
 static const char* STATE_CHAR_UUID = "6b9a0002-7e4c-4a5b-9c2d-1f3e5a7c9b00";
 static const char* DEVICE_NAME     = "claudePets";
@@ -46,7 +46,7 @@ enum PetState : uint8_t {
   ST_OFFLINE = 0xFF,
 };
 
-// ---- 反射屏 ST7305（SPI 引脚见 docs/HARDWARE.md / RLCD 丝印）----
+// ---- 反射屏 ST7305（SPI 引脚见 docs/25-hardware/README.md / RLCD 丝印）----
 #define RLCD_SCK_PIN  11
 #define RLCD_MOSI_PIN 12
 #define RLCD_DC_PIN   5
@@ -376,7 +376,7 @@ static void rtcSeedFromCompile() {
   rtcSetTime(year, month, day, hh, mi, ss);
 }
 
-// 校准时钟。烧录时由编译参数注入宿主当前时间（BUILD_* / BUILD_TAG，见 docs/HARDWARE.md）。
+// 校准时钟。烧录时由编译参数注入宿主当前时间（BUILD_* / BUILD_TAG，见 docs/25-hardware/README.md）。
 // RTC 的 0x03 RAM 字节存「烧录标记」：标记变化（=新固件）或振荡器停过 → 重新校准；
 // 否则保持 RTC 自走，普通重启不会丢时间。
 static void rtcCalibrate() {

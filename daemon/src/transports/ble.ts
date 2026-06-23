@@ -3,7 +3,7 @@ import type { PetState, StateMeta, Transport, UsageGauge, UsageSnapshot } from '
 
 /*
  * ble transport：作为 BLE central 连接 ESP32（peripheral），把状态写入
- * State Characteristic（单字节，见 docs/PROTOCOL.md）。
+ * State Characteristic（单字节，见 docs/40-api/README.md）。
  *
  * 依赖 @abandonware/noble，列为 optionalDependency —— 未安装时 require 失败，
  * 由 index.ts 捕获并提示回退到 mock，daemon 仍可启动。

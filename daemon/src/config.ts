@@ -2,7 +2,7 @@ import type { PetState } from './types';
 import os from 'os';
 import path from 'path';
 
-// 集中配置，全部可由环境变量覆盖。见 docs/ARCHITECTURE.md。
+// 集中配置，全部可由环境变量覆盖。见 docs/50-deployment/README.md。
 export interface BleConfig {
   deviceName: string;
   serviceUuid: string;
@@ -56,14 +56,14 @@ const config: Config = {
     pollMs: Number(process.env.CLAUDE_PETS_USAGE_POLL_MS || 60 * 1000),
   },
 
-  // BLE 契约（见 docs/PROTOCOL.md，须与固件一致）
+  // BLE 契约（见 docs/40-api/README.md，须与固件一致）
   ble: {
     deviceName: process.env.CLAUDE_PETS_DEVICE || 'claudePets',
     serviceUuid: '6b9a00017e4c4a5b9c2d1f3e5a7c9b00',
     stateCharUuid: '6b9a00027e4c4a5b9c2d1f3e5a7c9b00',
   },
 
-  // 状态名 → BLE 单字节编码（docs/PROTOCOL.md §1）
+  // 状态名 → BLE 单字节编码（docs/40-api/README.md §1）
   stateByte: {
     IDLE: 0x00,
     RUNNING: 0x01,

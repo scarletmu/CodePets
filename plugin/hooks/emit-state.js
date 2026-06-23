@@ -5,11 +5,11 @@
  * claudePets hook：把 Claude Code 的原始 hook 事件派生成一个高层状态，
  * POST 给本地 bridge daemon，然后立即退出。
  *
- * 设计约束（见 docs/ARCHITECTURE.md）：
+ * 设计约束（见 docs/20-architecture/README.md）：
  *  - 必须快、必须以 0 退出，绝不阻塞 Claude。
  *  - daemon 没起来 / 超时 / 任何异常一律静默忽略。
  *
- * 事件 → 状态映射见 docs/PROTOCOL.md。
+ * 事件 → 状态映射见 docs/40-api/README.md。
  *
  * 本文件既是可执行 hook（`node emit-state.js`），也可作为模块被测试 require —
  * 仅在被直接运行时才启动 stdin/网络主流程，require 时零副作用。
@@ -48,7 +48,7 @@ function mapEventToState(payload) {
 
 // Notification 既用于"需要权限确认"也用于"空闲提醒"。
 // 默认判为 WAITING；仅当 payload 出现明确的 idle 标记时降级为 IDLE。
-// 字段名待真机确认（见 ARCHITECTURE.md 不确定项）。
+// 字段名待真机确认（见 20-architecture/README.md 不确定项）。
 function classifyNotification(payload) {
   const type = String(getField(payload, 'notification_type', 'notificationType') || '').toLowerCase();
   const message = String((payload && payload.message) || '').toLowerCase();

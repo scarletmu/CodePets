@@ -4,7 +4,7 @@
 
 Claude 在 **空闲 / 运行中 / 等待确认** 之间切换时，通过 Claude Code 的 hook 感知状态，
 经本地桥接守护进程（daemon），通过 **BLE** 推送给 **ESP32** 硬件，在屏上渲染对应表情。
-设备契约与具体型号无关——板子/屏/引脚都在 [`docs/HARDWARE.md`](docs/HARDWARE.md)。
+设备契约与具体型号无关——板子/屏/引脚都在 [`docs/25-hardware`](docs/25-hardware/README.md)。
 
 ```
 Claude Code ──hooks──▶ emit-state.js ──HTTP:41973──▶ daemon ──▶ transport ──▶ 宠物
@@ -12,8 +12,9 @@ Claude Code ──hooks──▶ emit-state.js ──HTTP:41973──▶ daemon 
                                                                  └─ ble:  ESP32(屏幕)
 ```
 
-完整设计见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，协议契约见 [`docs/PROTOCOL.md`](docs/PROTOCOL.md)，
-硬件/烧录见 [`docs/HARDWARE.md`](docs/HARDWARE.md)，日常运行见 [`docs/OPERATIONS.md`](docs/OPERATIONS.md)。
+完整文档地图见 [`docs/`](docs/README.md)：架构 [`20-architecture`](docs/20-architecture/README.md)、
+协议契约 [`40-api`](docs/40-api/README.md)、硬件/烧录 [`docs/25-hardware`](docs/25-hardware/README.md)、
+日常运行 [`60-operations`](docs/60-operations/README.md)。
 
 ## 组成
 
@@ -21,7 +22,7 @@ Claude Code ──hooks──▶ emit-state.js ──HTTP:41973──▶ daemon 
 |---|---|
 | `plugin/` | Claude Code 插件：注册 hook，把事件派生成高层状态并 POST 给 daemon |
 | `daemon/` | Node 常驻进程（**TypeScript**）：收状态、去重防抖、经 transport 推送（`mock` / `ble`） |
-| `firmware/` | ESP32 Arduino 固件（NimBLE peripheral，屏上渲染表情；板级细节见 `docs/HARDWARE.md`） |
+| `firmware/` | ESP32 Arduino 固件（NimBLE peripheral，屏上渲染表情；板级细节见 `docs/25-hardware`） |
 
 ## 快速开始（mock 链路，无需硬件）
 
@@ -77,9 +78,9 @@ cd plugin  && npm test    # 12 例：hook 事件→状态映射 + 子进程集�
 
 ## 真机（切换到 BLE）
 
-板子、屏、引脚、工具链与烧录命令都在 [`docs/HARDWARE.md`](docs/HARDWARE.md)（当前参考板：Waveshare ESP32-S3-RLCD-4.2）。概览：
+板子、屏、引脚、工具链与烧录命令都在 [`docs/25-hardware`](docs/25-hardware/README.md)（当前参考板：Waveshare ESP32-S3-RLCD-4.2）。概览：
 
-1. 按 `docs/HARDWARE.md` 装 arduino-cli + 板支持包 + 库，编译烧录 `firmware/`。
+1. 按 `docs/25-hardware` 装 arduino-cli + 板支持包 + 库，编译烧录 `firmware/`。
 2. 在 `daemon/` 下 `npm install` 构建 `@abandonware/noble`。
 3. 以 ble 模式启动 daemon：
 
@@ -98,7 +99,8 @@ npm run service:status     # 查看 launchd 状态 + /health
 npm run service:uninstall  # 停止并移除 LaunchAgent
 ```
 
-安装细节、日志路径、环境变量与排障见 [`docs/OPERATIONS.md`](docs/OPERATIONS.md)。
+安装细节与日志路径见 [`docs/60-operations`](docs/60-operations/README.md)，配置与插件安装见
+[`docs/50-deployment`](docs/50-deployment/README.md)，排障见 [`docs/70-troubleshooting`](docs/70-troubleshooting/README.md)。
 
 ## 配置
 
@@ -118,7 +120,7 @@ npm run service:uninstall  # 停止并移除 LaunchAgent
 - [x] 架构 / 协议 / 运维文档
 - [x] 插件 hook → daemon 投递（含单测 + 子进程集成测试）
 - [x] daemon 状态机 + mock 终端宠物（全链路可验证，状态机 + HTTP 层含单测 `npm test`）
-- [x] ESP32-S3 固件烧录 + BLE 广播/GATT/状态字节接收（真机已验证，见 `docs/HARDWARE.md`）
+- [x] ESP32-S3 固件烧录 + BLE 广播/GATT/状态字节接收（真机已验证，见 `docs/25-hardware`）
 - [x] 屏幕渲染（ST7305 反射屏，四状态表情真机随 BLE 正确切换）
 - [x] daemon `ble` transport（`@abandonware/noble`）真机联调（`plugin → daemon → noble BLE → ESP32 → ST7305` 已验证）
 - [x] ble transport 逻辑（已写，注入 fake noble 单测）

@@ -1,6 +1,6 @@
 # claudePets
 
-A physical "pet" (ESP32 + a screen) that reacts to Claude Code's working state: **idle / running / waiting-for-confirmation**. The device contract is display-agnostic; the concrete board, display, and pins live in [`docs/HARDWARE.md`](docs/HARDWARE.md).
+A physical "pet" (ESP32 + a screen) that reacts to Claude Code's working state: **idle / running / waiting-for-confirmation**. The device contract is display-agnostic; the concrete board, display, and pins live in [`docs/25-hardware`](docs/25-hardware/README.md).
 
 ## Architecture
 
@@ -18,11 +18,11 @@ Claude Code ──hooks──▶ emit-state.js ──HTTP:41973──▶ daemon 
 | `daemon/` | Node bridge (**TypeScript**). HTTP server → `StateMachine` (dedup + debounce) → pluggable `Transport` (`mock` / `ble`). |
 | `firmware/` | ESP32 Arduino, NimBLE peripheral. Advertises `claudePets`, exposes a State characteristic; on write renders a face on its display. |
 
-Design docs: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (data flow), [`docs/PROTOCOL.md`](docs/PROTOCOL.md) (wire contract — **single source of truth**), [`docs/HARDWARE.md`](docs/HARDWARE.md) (board/display/pins/flashing — **device-specific details live here, not in this file**), [`docs/OPERATIONS.md`](docs/OPERATIONS.md) (daemon supervision, logs, troubleshooting).
+Docs are numbered under [`docs/`](docs/README.md) (see that index + governance rules). Key entries: [`20-architecture`](docs/20-architecture/README.md) (data flow), [`30-design`](docs/30-design/README.md) (state machine, low-frequency principle, animation/layers), [`40-api`](docs/40-api/README.md) (wire contract — **single source of truth**), [`25-hardware`](docs/25-hardware/README.md) (board/display/pins/flashing — **device-specific details live here, not in this file**), [`50-deployment`](docs/50-deployment/README.md) (config + plugin install), [`60-operations`](docs/60-operations/README.md) + [`70-troubleshooting`](docs/70-troubleshooting/README.md) (run/logs/troubleshooting), [`80-decisions`](docs/80-decisions/README.md) (ADRs).
 
 ## Protocol (essentials)
 
-States and BLE byte codes (synced across `docs/PROTOCOL.md` + `daemon/src/config.ts` + `firmware/claudePets.ino`):
+States and BLE byte codes (synced across `docs/40-api/README.md` + `daemon/src/config.ts` + `firmware/claudePets.ino`):
 
 | State | Byte | Meaning |
 |---|---|---|
@@ -41,6 +41,7 @@ States and BLE byte codes (synced across `docs/PROTOCOL.md` + `daemon/src/config
 - **Transport loading** (`daemon/src/index.ts`): `ble` is lazy-required and falls back to `mock` on failure. `@abandonware/noble` is an `optionalDependency`.
 - **macOS launchd supervision:** `daemon/scripts/install-launchd.sh` builds `dist/`, writes `~/Library/LaunchAgents/com.claudepets.daemon.plist`, runs `node dist/index.js` with `CLAUDE_PETS_TRANSPORT=ble`, and enables login start + crash restart.
 - **Fail-silent hook:** `emit-state.js` swallows all errors (daemon down, timeout) and exits 0; reads both snake_case and camelCase payload keys.
+- **Animation mechanism (designed, not yet implemented):** the wire stays transition-only — animation is **device-local**. A per-state descriptor (`frames`/`iconFrames`/`periodMs`/`loop`/`reactions.onEnter`) drives a firmware frame clock in `loop()`. Basis: RUNNING/WAITING loop ~2–3 fps, IDLE breathes ~0.3 fps, OFFLINE static (no clock). Layers on one `(state, frame)` clock: background/pen · **protagonist** (pet sprite → future character, drop-in via `renderProtagonist`) · state icon. Descriptor table is a cross-end contract like the layout (`tools/preview/` ↔ firmware). Full design in `docs/30-design/README.md` 动画与图层机制 (decision: ADR-0003); refresh budget in `docs/25-hardware/README.md`.
 
 ## Commands
 
@@ -80,7 +81,7 @@ cd daemon && CLAUDE_PETS_TRANSPORT=ble npm run dev
 
 - **Zero extra deps.** Tests use built-in `node:test`; daemon loads TS via `tsx`. ble transport is tested with an **injected fake noble** — no real hardware. Both `index.ts` and `emit-state.js` guard main logic behind `require.main === module` so tests require them side-effect-free.
 - **daemon is TypeScript** (typed contracts, growing logic); **hook stays plain JS** (hot path, install-and-run, no build step). The protocol is a cross-process wire contract — kept in sync at both ends, not via a shared package.
-- **Current stage:** `plugin → daemon → mock` path works and is tested. The real hardware path is also verified on the ESP32-S3 reference board: firmware flashed, BLE advertising + GATT + state-byte reception, daemon `ble` transport via `@abandonware/noble`, and **ST7305 screen rendering all work end-to-end** (`plugin → daemon → noble BLE → ESP32 → ST7305`). Note: early firmware wrongly assumed an I2C SSD1306 OLED; the real board is an SPI **ST7305** reflective LCD (300×400, driven via U8g2), now ported and working. The plugin ships as a **local marketplace** (`.claude-plugin/marketplace.json`, marketplace `codepets` → plugin `claude-pets`); installed into Claude Code via `/plugin install claude-pets@codepets` and verified delivering live session-state transitions to the running daemon (install steps in `docs/OPERATIONS.md`).
+- **Current stage:** `plugin → daemon → mock` path works and is tested. The real hardware path is also verified on the ESP32-S3 reference board: firmware flashed, BLE advertising + GATT + state-byte reception, daemon `ble` transport via `@abandonware/noble`, and **ST7305 screen rendering all work end-to-end** (`plugin → daemon → noble BLE → ESP32 → ST7305`). Note: early firmware wrongly assumed an I2C SSD1306 OLED; the real board is an SPI **ST7305** reflective LCD (300×400, driven via U8g2), now ported and working. The plugin ships as a **local marketplace** (`.claude-plugin/marketplace.json`, marketplace `codepets` → plugin `claude-pets`); installed into Claude Code via `/plugin install claude-pets@codepets` and verified delivering live session-state transitions to the running daemon (install steps in `docs/50-deployment/README.md`).
 - **Usage display:** daemon reads CodexBar's local Claude history file and sends compact BLE usage payloads. The 5-hour window is displayed as **5H LIMIT**, not `SESSION`; the second gauge is **WEEKLY**. claudePets does not issue its own usage network requests.
 - **Open question:** the `Notification` hook serves both "needs permission" and "idle reminder"; the distinguishing payload field is unconfirmed until real-device testing. `Notification` defaults to `WAITING`.
-- **Editing the protocol** (state names, byte codes, UUIDs) requires updating all three: `docs/PROTOCOL.md`, `daemon/src/config.ts`, `firmware/claudePets.ino`.
+- **Editing the protocol** (state names, byte codes, UUIDs) requires updating all three: `docs/40-api/README.md`, `daemon/src/config.ts`, `firmware/claudePets.ino`.

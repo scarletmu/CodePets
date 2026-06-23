@@ -5,7 +5,7 @@ import { PET_STATES } from '../src/types';
 
 /*
  * config 的协议关键不变量（字节编码、UUID 格式）必须稳定 —— 它们是 daemon 与
- * 固件之间的硬契约（docs/PROTOCOL.md §1/§3）。env 覆盖机制是简单的 `||` 默认，
+ * 固件之间的硬契约（docs/40-api/README.md §1/§3）。env 覆盖机制是简单的 `||` 默认，
  * 此处不重复测试。
  */
 

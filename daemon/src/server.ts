@@ -2,7 +2,7 @@ import http from 'http';
 import type { StateMachine } from './state';
 
 /*
- * HTTP 接收端：hook 通过 POST /state 投递状态。见 docs/PROTOCOL.md §2。
+ * HTTP 接收端：hook 通过 POST /state 投递状态。见 docs/40-api/README.md §2。
  */
 export interface ServerDeps {
   machine: StateMachine;

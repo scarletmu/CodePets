@@ -1,4 +1,4 @@
-// 全链路共享的类型契约。线协议描述见 docs/PROTOCOL.md。
+// 全链路共享的类型契约。线协议描述见 docs/40-api/README.md。
 
 export type PetState = 'IDLE' | 'RUNNING' | 'WAITING' | 'OFFLINE';
 

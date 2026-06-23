@@ -17,7 +17,7 @@
 ## 2. hook → daemon（HTTP）
 
 - 方法/路径：`POST /state`
-- Host：`http://127.0.0.1:41973`（见 `ARCHITECTURE.md` 配置）
+- Host：`http://127.0.0.1:41973`（见 [`50-deployment`](../50-deployment/README.md) 配置）
 - Body：JSON
 
 ```json
@@ -58,6 +58,8 @@ State Characteristic UUID:   6b9a0002-7e4c-4a5b-9c2d-1f3e5a7c9b00
   - 属性：`Write`（daemon 主动写）+ `Notify`（设备可回报，预留）。
   - 值：兼容旧版的状态帧；byte 0 始终是上表"字节值"。
   - 写入时机：状态**跃迁**时写；CodexBar Claude usage 快照变化时也会补发当前状态帧。
+  - **动画节拍不上线**：线协议只传*状态*，不传帧。设备收到状态后按本地动画描述符自行播放
+    （帧时钟在固件，见 [`30-design`](../30-design/README.md) 动画与图层机制）；BLE 维持「仅跃迁时下推」的低频特性。
 - 设备名广播：`claudePets`（ble transport 默认按此名过滤；可用 `CLAUDE_PETS_DEVICE` 覆盖）。
 
 ### 状态帧格式
@@ -91,4 +93,4 @@ payload byte 7 : WEEKLY reset 剩余分钟，uint16 little-endian high byte
 ## 4. 兼容性约定
 
 - 新增状态值往枚举尾部追加，**不复用旧字节值**。
-- 字节值是 daemon 与固件的硬契约，改动需同时改三处：本文件、`daemon/src/transports/ble.js`、`firmware/claudePets.ino`。
+- 字节值是 daemon 与固件的硬契约，改动需同时改三处：本文件、`daemon/src/transports/ble.ts`、`firmware/claudePets.ino`。

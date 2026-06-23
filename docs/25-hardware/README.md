@@ -2,10 +2,10 @@
 
 claudePets 设备端的契约是**抽象**的：任何一块「**ESP32 + 一块屏**」的 BLE 外设，只要
 
-1. 广播名 `claudePets`，暴露 [`PROTOCOL.md`](PROTOCOL.md) 里的 Service / State 特征；
+1. 广播名 `claudePets`，暴露 [`40-api`](../40-api/README.md) 里的 Service / State 特征；
 2. 收到单字节状态后，在屏上渲染对应表情（`IDLE` / `RUNNING` / `WAITING` / `OFFLINE`）；
 
-就能接入。入口与索引文档（`README.md` / `CLAUDE.md` / `ARCHITECTURE.md`）因此**不绑定具体型号**——
+就能接入。入口与索引文档（`README.md` / `CLAUDE.md` / [`docs/`](../README.md)）因此**不绑定具体型号**——
 具体的芯片、屏、引脚、烧录口径都集中记在本文件。**换板子时**：复制下面「参考板」一节，改引脚表和显示驱动即可，
 协议层与 daemon 一律不动。
 
@@ -131,6 +131,19 @@ arduino-cli upload  -b "$FQBN" -p /dev/cu.usbmodem2101 /tmp/cp_build/claudePets
 - 初始化：`lcd.begin(0, U8G2_R1)`（全缓冲，约 15 KB RAM；R1 旋转为 400×300 横屏），
   之后用标准 u8g2 API 绘制（`clearBuffer` / `setFont` / `drawStr` / `sendBuffer`）。
 
+### 动画刷新预算（反射屏约束）
+
+反射式 LCD 是「记忆像素 + 慢刷」体质，且当前驱动是**全缓冲整屏 `sendBuffer()`**（无局部刷新）。
+状态动画（见 [`30-design`](../30-design/README.md) 动画与图层机制）因此必须刻意低帧，与「氛围摆件」
+定位一致：
+
+- **fps 上限**：活跃态（RUNNING/WAITING）约 2–3 fps，帧节拍设最小值下限，不追求顺滑。
+- **空闲极慢**：IDLE 仅约每 3–4s 呼吸 / 眨眼一次。
+- **离线零刷**：OFFLINE 静止，不起帧时钟。
+- **按连接门控**：仅在 BLE 已连接（`g_connected`）时走动画；广播 / 未连接时不刷，省电。
+
+帧时钟落在固件 `loop()`，描述符表与图层模型见 [`30-design`](../30-design/README.md)。换屏若支持局部刷新，可在此放宽预算。
+
 ### NimBLE 1.x → 2.x 兼容（库已是 2.x）
 
 | 改动 | 说明 |
@@ -158,7 +171,7 @@ arduino-cli upload  -b "$FQBN" -p /dev/cu.usbmodem2101 /tmp/cp_build/claudePets
 
 ## 换到别的板子要改什么
 
-设备契约不变（见 `PROTOCOL.md`），只需：
+设备契约不变（见 [`40-api`](../40-api/README.md)），只需：
 
 1. **引脚 / 显示驱动**：换屏就换上面的「引脚表」和「固件显示层」——其余固件（BLE、状态机、表情逻辑）不动。
 2. **FQBN**：按新芯片改（如 `esp32:esp32:esp32` / `esp32c3` …），注意原生 USB 板的 `CDCOnBoot` 坑。
