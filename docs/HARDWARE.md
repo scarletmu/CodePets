@@ -149,9 +149,9 @@ arduino-cli upload  -b "$FQBN" -p /dev/cu.usbmodem2101 /tmp/cp_build/claudePets
 | BLE 广播 + GATT（`claudePets`、State 特征 `write,notify`） | ✅ boot 日志 + 扫描确认 |
 | **BLE 端到端**：central 写状态 → 固件 `onWrite` 收到 → 串口回显 `state -> 0xXX` | ✅ 已验证（4 状态全对） |
 | **屏幕渲染**：状态 → ST7305 画面 | ✅ 已验证（2026-06-23，四状态表情真机随 BLE 正确切换） |
-| daemon 自身 `ble` 传输（`@abandonware/noble`） | ⬜ noble 未装，真机 `daemon→pet` 路径待验证 |
+| daemon 自身 `ble` 传输（`@abandonware/noble`） | ✅ 已验证（2026-06-23，`plugin → daemon → noble BLE → ESP32 → ST7305` 生效） |
 
-> BLE 端到端是用一次性的 Python `bleak` 脚本验的（绕过 daemon，直接当 central 写状态字节）。
+> 底层 BLE 收包最初用一次性的 Python `bleak` 脚本验过（绕过 daemon，直接当 central 写状态字节）；随后已用 daemon 的 `@abandonware/noble` transport 完成真机链路验证。
 > macOS 上 BLE 需在非沙箱环境运行（沙箱里 CoreBluetooth 误报"蓝牙已关闭"）。
 
 ---
